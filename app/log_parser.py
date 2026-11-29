@@ -12,6 +12,7 @@
 * 行末/引号后的 3 位状态码中，500-599 计入 5xx；
 * 无法解析出状态码的行仍计入请求总数，只是不计 5xx。
 """
+
 from __future__ import annotations
 
 import gzip
@@ -19,7 +20,7 @@ import re
 from pathlib import Path
 
 # 抓取独立的 3 位 5xx 状态码（前后不能还有数字）
-_STATUS_RE = re.compile(r'(?<!\d)(5\d{2})(?!\d)')
+_STATUS_RE = re.compile(r"(?<!\d)(5\d{2})(?!\d)")
 
 
 def archive_path(root: str | Path, gateway: str, minute: str) -> Path:

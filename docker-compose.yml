@@ -9,6 +9,8 @@ services:
       GATEWAY_DB_PATH: /data/db/gateway.db
       GATEWAY_ARCHIVE_ROOT: /data/archive
       GATEWAY_NAMES: gateway-a,gateway-b
+      # 首次启用的基线上报宽限秒数（截止=分钟结束+宽限），运行后可用 /api/v1/grace 调整
+      GATEWAY_GRACE_SECONDS: "60"
     volumes:
       # 归档访问日志：宿主机 data/archive -> 容器 /data/archive
       - ./data/archive:/data/archive:ro

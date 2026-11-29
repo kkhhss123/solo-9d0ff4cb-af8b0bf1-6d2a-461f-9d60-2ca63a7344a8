@@ -1,4 +1,5 @@
 """端到端自测：实时写入、回填、缺档留白、实时优先、交错写入、重跑。"""
+
 from __future__ import annotations
 
 import threading
@@ -19,18 +20,22 @@ def _wait_job(client, job_id, timeout=10.0):
 
 
 def _summary_map(client, start="2026-11-29T10:00", end="2026-11-29T10:09"):
-    r = client.get("/api/v1/summary",
-                   params={"start_minute": start, "end_minute": end})
+    r = client.get("/api/v1/summary", params={"start_minute": start, "end_minute": end})
     assert r.status_code == 200
     return {p["minute"]: p for p in r.json()["points"]}
 
 
 # ---------- 实时接口 ----------
 
+
 def test_realtime_insert_and_overwrite(env_app):
     client = env_app["client"]
-    payload = {"minute": "2026-11-29T10:00", "gateway": "gateway-a",
-               "request_count": 10, "status_5xx": 1}
+    payload = {
+        "minute": "2026-11-29T10:00",
+        "gateway": "gateway-a",
+        "request_count": 10,
+        "status_5xx": 1,
+    }
     r = client.post("/api/v1/realtime", json=payload)
     assert r.status_code == 200 and r.json()["action"] == "inserted"
 
@@ -52,17 +57,30 @@ def test_realtime_insert_and_overwrite(env_app):
 
 def test_realtime_validation(env_app):
     client = env_app["client"]
-    r = client.post("/api/v1/realtime", json={
-        "minute": "2026-11-29 10:00", "gateway": "gateway-a",
-        "request_count": 1, "status_5xx": 0})
+    r = client.post(
+        "/api/v1/realtime",
+        json={
+            "minute": "2026-11-29 10:00",
+            "gateway": "gateway-a",
+            "request_count": 1,
+            "status_5xx": 0,
+        },
+    )
     assert r.status_code == 422
-    r = client.post("/api/v1/realtime", json={
-        "minute": "2026-11-29T10:00", "gateway": "gateway-a",
-        "request_count": -1, "status_5xx": 0})
+    r = client.post(
+        "/api/v1/realtime",
+        json={
+            "minute": "2026-11-29T10:00",
+            "gateway": "gateway-a",
+            "request_count": -1,
+            "status_5xx": 0,
+        },
+    )
     assert r.status_code == 422
 
 
 # ---------- 回填主流程 ----------
+
 
 def test_backfill_fills_missing_minutes_and_gap(env_app):
     client = env_app["client"]
@@ -75,20 +93,23 @@ def test_backfill_fills_missing_minutes_and_gap(env_app):
     write_archive(archive, "gateway-a", "2026-11-29T10:02", [200])
     # gateway-b 10:02 故意不创建
 
-    r = client.post("/api/v1/backfill", json={
-        "start_minute": "2026-11-29T10:00",
-        "end_minute": "2026-11-29T10:02"})
+    r = client.post(
+        "/api/v1/backfill",
+        json={"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:02"},
+    )
     assert r.status_code == 202
     job = _wait_job(client, r.json()["id"])
 
     assert job["status"] == "done"
-    assert job["filled_minutes"] == 2          # 10:00、10:01
-    assert job["gap_minutes"] == 1             # 10:02 留白
-    assert job["missing_detail"] == [{
-        "minute": "2026-11-29T10:02",
-        "gateway": "gateway-b",
-        "reason": "archive log missing",
-    }]
+    assert job["filled_minutes"] == 2  # 10:00、10:01
+    assert job["gap_minutes"] == 1  # 10:02 留白
+    assert job["missing_detail"] == [
+        {
+            "minute": "2026-11-29T10:02",
+            "gateway": "gateway-b",
+            "reason": "archive log missing",
+        }
+    ]
 
     points = _summary_map(client)
     p0 = points["2026-11-29T10:00"]
@@ -96,7 +117,10 @@ def test_backfill_fills_missing_minutes_and_gap(env_app):
     assert p0["total_requests"] == 5
     assert p0["total_5xx"] == 1
     assert p0["gateways"]["gateway-a"] == {
-        "request_count": 2, "status_5xx": 1, "source": "backfill"}
+        "request_count": 2,
+        "status_5xx": 1,
+        "source": "backfill",
+    }
 
     # 空文件算零
     p1 = points["2026-11-29T10:01"]
@@ -110,8 +134,7 @@ def test_backfill_fills_missing_minutes_and_gap(env_app):
     assert p2["missing_gateways"] == ["gateway-b"]
     assert p2["total_requests"] is None and p2["total_5xx"] is None
     assert p2["gateways"] == {}
-    assert p2["gaps"] == [{"gateway": "gateway-b",
-                           "reason": "archive log missing"}]
+    assert p2["gaps"] == [{"gateway": "gateway-b", "reason": "archive log missing"}]
 
 
 def test_rerun_only_fills_still_empty_minutes(env_app):
@@ -122,42 +145,35 @@ def test_rerun_only_fills_still_empty_minutes(env_app):
     write_archive(archive, "gateway-a", "2026-11-29T10:01", [200, 200])
     write_archive(archive, "gateway-b", "2026-11-29T10:01", [200])
 
-    body = {"start_minute": "2026-11-29T10:00",
-            "end_minute": "2026-11-29T10:01"}
-    job = _wait_job(client, client.post(
-        "/api/v1/backfill", json=body).json()["id"])
+    body = {"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:01"}
+    job = _wait_job(client, client.post("/api/v1/backfill", json=body).json()["id"])
     assert job["filled_minutes"] == 2
 
     # 重跑：全部已占，不应再插入
-    job2 = _wait_job(client, client.post(
-        "/api/v1/backfill", json=body).json()["id"])
+    job2 = _wait_job(client, client.post("/api/v1/backfill", json=body).json()["id"])
     assert job2["filled_minutes"] == 0
     assert job2["skipped_minutes"] == 2
 
     points = _summary_map(client)
-    assert points["2026-11-29T10:00"]["gateways"]["gateway-a"][
-               "source"] == "backfill"
+    assert points["2026-11-29T10:00"]["gateways"]["gateway-a"]["source"] == "backfill"
 
 
 # ---------- 实时优先 ----------
+
 
 def test_rerun_gap_event_dedup(env_app):
     """重跑仍缺归档的分钟：gap_event 不重复登记，作业报告照常列出。"""
     client = env_app["client"]
     # 10:00 两台都缺档
-    body = {"start_minute": "2026-11-29T10:00",
-            "end_minute": "2026-11-29T10:00"}
-    job1 = _wait_job(client, client.post(
-        "/api/v1/backfill", json=body).json()["id"])
+    body = {"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:00"}
+    job1 = _wait_job(client, client.post("/api/v1/backfill", json=body).json()["id"])
     assert job1["gap_minutes"] == 1 and len(job1["missing_detail"]) == 2
 
-    job2 = _wait_job(client, client.post(
-        "/api/v1/backfill", json=body).json()["id"])
+    job2 = _wait_job(client, client.post("/api/v1/backfill", json=body).json()["id"])
     assert job2["gap_minutes"] == 1 and len(job2["missing_detail"]) == 2
 
     db = env_app["db"]
-    gap_count = db.get_conn().execute(
-        "SELECT COUNT(*) FROM gap_event").fetchone()[0]
+    gap_count = db.get_conn().execute("SELECT COUNT(*) FROM gap_event").fetchone()[0]
     assert gap_count == 2  # 两台各一条，重跑未翻倍
 
     points = _summary_map(client)
@@ -176,21 +192,30 @@ def test_realtime_after_backfill_overwrites(env_app):
     archive = env_app["archive"]
     write_archive(archive, "gateway-a", "2026-11-29T10:00", [200, 500])
     write_archive(archive, "gateway-b", "2026-11-29T10:00", [200])
-    job = _wait_job(client, client.post("/api/v1/backfill", json={
-        "start_minute": "2026-11-29T10:00",
-        "end_minute": "2026-11-29T10:00"}).json()["id"])
+    job = _wait_job(
+        client,
+        client.post(
+            "/api/v1/backfill",
+            json={"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:00"},
+        ).json()["id"],
+    )
     assert job["filled_minutes"] == 1
 
     # 回填之后实时值才到
-    r = client.post("/api/v1/realtime", json={
-        "minute": "2026-11-29T10:00", "gateway": "gateway-a",
-        "request_count": 99, "status_5xx": 7})
+    r = client.post(
+        "/api/v1/realtime",
+        json={
+            "minute": "2026-11-29T10:00",
+            "gateway": "gateway-a",
+            "request_count": 99,
+            "status_5xx": 7,
+        },
+    )
     assert r.json()["action"] == "overwritten"
 
     points = _summary_map(client)
     gw_a = points["2026-11-29T10:00"]["gateways"]["gateway-a"]
-    assert gw_a == {"request_count": 99, "status_5xx": 7,
-                    "source": "realtime"}
+    assert gw_a == {"request_count": 99, "status_5xx": 7, "source": "realtime"}
     # 另一台仍是回填值，合计按实时值重算
     p = points["2026-11-29T10:00"]
     assert p["total_requests"] == 100 and p["total_5xx"] == 7
@@ -200,19 +225,35 @@ def test_realtime_before_backfill_is_skipped(env_app):
     """实时值先到的分钟，回填必须跳过、不得覆盖。"""
     client = env_app["client"]
     archive = env_app["archive"]
-    client.post("/api/v1/realtime", json={
-        "minute": "2026-11-29T10:00", "gateway": "gateway-a",
-        "request_count": 8, "status_5xx": 0})
-    client.post("/api/v1/realtime", json={
-        "minute": "2026-11-29T10:00", "gateway": "gateway-b",
-        "request_count": 6, "status_5xx": 2})
+    client.post(
+        "/api/v1/realtime",
+        json={
+            "minute": "2026-11-29T10:00",
+            "gateway": "gateway-a",
+            "request_count": 8,
+            "status_5xx": 0,
+        },
+    )
+    client.post(
+        "/api/v1/realtime",
+        json={
+            "minute": "2026-11-29T10:00",
+            "gateway": "gateway-b",
+            "request_count": 6,
+            "status_5xx": 2,
+        },
+    )
     # 即便归档内容不同，也不能覆盖
     write_archive(archive, "gateway-a", "2026-11-29T10:00", [200, 200])
     write_archive(archive, "gateway-b", "2026-11-29T10:00", [200])
 
-    job = _wait_job(client, client.post("/api/v1/backfill", json={
-        "start_minute": "2026-11-29T10:00",
-        "end_minute": "2026-11-29T10:00"}).json()["id"])
+    job = _wait_job(
+        client,
+        client.post(
+            "/api/v1/backfill",
+            json={"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:00"},
+        ).json()["id"],
+    )
     assert job["skipped_minutes"] == 1 and job["filled_minutes"] == 0
 
     p = _summary_map(client)["2026-11-29T10:00"]
@@ -222,6 +263,7 @@ def test_realtime_before_backfill_is_skipped(env_app):
 
 
 # ---------- 交错写入：回填进行中实时照写照查 ----------
+
 
 def test_interleaved_writes_during_backfill(env_app, monkeypatch):
     """模拟回填扫描期间实时写入：实时接口不被阻塞，且实时分钟不被覆盖。"""
@@ -244,12 +286,19 @@ def test_interleaved_writes_during_backfill(env_app, monkeypatch):
         while not stop.is_set():
             try:
                 m = minutes[i % len(minutes)]
-                client.post("/api/v1/realtime", json={
-                    "minute": m, "gateway": "gateway-a",
-                    "request_count": 100 + i, "status_5xx": 0})
-                client.get("/api/v1/summary", params={
-                    "start_minute": minutes[0],
-                    "end_minute": minutes[-1]})
+                client.post(
+                    "/api/v1/realtime",
+                    json={
+                        "minute": m,
+                        "gateway": "gateway-a",
+                        "request_count": 100 + i,
+                        "status_5xx": 0,
+                    },
+                )
+                client.get(
+                    "/api/v1/summary",
+                    params={"start_minute": minutes[0], "end_minute": minutes[-1]},
+                )
             except Exception as exc:  # noqa: BLE001
                 realtime_errors.append(exc)
             i += 1
@@ -267,8 +316,9 @@ def test_interleaved_writes_during_backfill(env_app, monkeypatch):
 
     t = threading.Thread(target=writer, daemon=True)
     t.start()
-    r = client.post("/api/v1/backfill", json={
-        "start_minute": minutes[0], "end_minute": minutes[-1]})
+    r = client.post(
+        "/api/v1/backfill", json={"start_minute": minutes[0], "end_minute": minutes[-1]}
+    )
     job = _wait_job(client, r.json()["id"])
     stop.set()
     t.join(timeout=5)
@@ -296,17 +346,20 @@ def test_concurrent_backfill_rejected(env_app):
 
     # 卡住第一个作业的归档解析，制造 running 窗口
     import app.backfill as bf
+
     orig = bf.resolve_archive
     bf.resolve_archive = block  # type: ignore[assignment]
     try:
-        r1 = client.post("/api/v1/backfill", json={
-            "start_minute": "2026-11-29T10:00",
-            "end_minute": "2026-11-29T10:00"})
+        r1 = client.post(
+            "/api/v1/backfill",
+            json={"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:00"},
+        )
         assert r1.status_code == 202
         time.sleep(0.1)
-        r2 = client.post("/api/v1/backfill", json={
-            "start_minute": "2026-11-29T10:00",
-            "end_minute": "2026-11-29T10:00"})
+        r2 = client.post(
+            "/api/v1/backfill",
+            json={"start_minute": "2026-11-29T10:00", "end_minute": "2026-11-29T10:00"},
+        )
         assert r2.status_code == 409
     finally:
         bf.resolve_archive = orig  # type: ignore[assignment]
@@ -318,9 +371,10 @@ def test_concurrent_backfill_rejected(env_app):
 
 def test_backfill_validation_and_404(env_app):
     client = env_app["client"]
-    r = client.post("/api/v1/backfill", json={
-        "start_minute": "2026-11-29T10:05",
-        "end_minute": "2026-11-29T10:00"})
+    r = client.post(
+        "/api/v1/backfill",
+        json={"start_minute": "2026-11-29T10:05", "end_minute": "2026-11-29T10:00"},
+    )
     assert r.status_code == 400
     assert client.get("/api/v1/backfill/9999").status_code == 404
     assert client.get("/healthz").json() == {"status": "ok"}

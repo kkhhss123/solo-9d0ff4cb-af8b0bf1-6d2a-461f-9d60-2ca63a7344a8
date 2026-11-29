@@ -1,8 +1,16 @@
 """运行期配置，全部来自环境变量，带默认值。"""
+
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+
+
+def _int_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return int(raw)
 
 
 @dataclass(frozen=True)
@@ -15,6 +23,8 @@ class Settings:
     gateways: tuple[str, ...] = tuple(
         os.getenv("GATEWAY_NAMES", "gateway-a,gateway-b").split(",")
     )
+    # 上报宽限默认秒数：截止时间 = 分钟结束 + 宽限；可由 /api/v1/grace 调整
+    default_grace_seconds: int = _int_env("GATEWAY_GRACE_SECONDS", 60)
 
 
 settings = Settings()

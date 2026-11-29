@@ -1,4 +1,5 @@
 """后台回填线程：按分钟扫描两台网关的归档日志，补齐空缺分钟。"""
+
 from __future__ import annotations
 
 import threading
@@ -55,8 +56,11 @@ def run_backfill(job_id: int, start_minute: str, end_minute: str) -> None:
                     # 本次作业报告仍如实列出每个缺档
                     db.record_gap(minute, gw, "archive log missing", job_id)
                     result["missing_detail"].append(
-                        {"minute": minute, "gateway": gw,
-                         "reason": "archive log missing"}
+                        {
+                            "minute": minute,
+                            "gateway": gw,
+                            "reason": "archive log missing",
+                        }
                     )
                 continue
 
@@ -64,9 +68,7 @@ def run_backfill(job_id: int, start_minute: str, end_minute: str) -> None:
             inserted_any = False
             for gw, path in files.items():
                 total, five_xx = parse_archive(path)
-                if db.insert_backfill_if_absent(
-                    minute, gw, total, five_xx
-                ):
+                if db.insert_backfill_if_absent(minute, gw, total, five_xx):
                     inserted_any = True
             if inserted_any:
                 result["filled_minutes"] += 1

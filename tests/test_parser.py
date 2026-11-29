@@ -1,4 +1,5 @@
 """日志解析器单元测试：空文件算零、5xx 统计、缺档识别、gz 支持。"""
+
 from __future__ import annotations
 
 import gzip
@@ -17,7 +18,9 @@ def test_empty_file_counts_zero(env_app):
 def test_counts_total_and_5xx(env_app):
     archive = env_app["archive"]
     path = write_archive(
-        archive, "gateway-a", "2026-11-29T10:00",
+        archive,
+        "gateway-a",
+        "2026-11-29T10:00",
         [200, 201, 500, 502, 503, 404, 301],
     )
     total, five = parse_archive(path)
@@ -34,8 +37,10 @@ def test_missing_archive_resolves_none(env_app):
 
 def test_gzip_archive(env_app, tmp_path):
     gz_path = tmp_path / "access-2026-11-29T10-00.log.gz"
-    line = ('10.0.0.1 - - [29/Nov/2026:10:00:01 +0000] '
-            '"GET /v1/x HTTP/1.1" 500 128 "-" "curl/8.4.0"\n')
+    line = (
+        "10.0.0.1 - - [29/Nov/2026:10:00:01 +0000] "
+        '"GET /v1/x HTTP/1.1" 500 128 "-" "curl/8.4.0"\n'
+    )
     with gzip.open(gz_path, "wt", encoding="utf-8") as fh:
         fh.write(line)
     assert parse_archive(gz_path) == (1, 1)

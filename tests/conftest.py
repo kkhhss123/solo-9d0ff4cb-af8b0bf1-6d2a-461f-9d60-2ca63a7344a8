@@ -1,4 +1,5 @@
 """测试夹具：隔离的临时数据库与归档目录，使用 FastAPI TestClient。"""
+
 from __future__ import annotations
 
 import importlib
@@ -28,12 +29,16 @@ def env_app(tmp_path, monkeypatch):
             del sys.modules[name]
 
     from app import config
+
     importlib.reload(config)
     from app import db
+
     importlib.reload(db)
     from app import backfill
+
     importlib.reload(backfill)
     from app import main
+
     importlib.reload(main)
 
     from fastapi.testclient import TestClient
@@ -49,13 +54,14 @@ def env_app(tmp_path, monkeypatch):
 
 
 LOG_LINE = (
-    '10.0.0.{ip} - - [29/Nov/2026:10:{mm}:{ss} +0000] '
+    "10.0.0.{ip} - - [29/Nov/2026:10:{mm}:{ss} +0000] "
     '"GET /v1/x HTTP/1.1" {status} 128 "-" "curl/8.4.0"\n'
 )
 
 
-def write_archive(archive: Path, gateway: str, minute: str,
-                  statuses: list[int] | None) -> Path:
+def write_archive(
+    archive: Path, gateway: str, minute: str, statuses: list[int] | None
+) -> Path:
     """写某网关某分钟归档；statuses=None 表示不创建文件（缺档），[] 表示空文件。"""
     date_part, time_part = minute.split("T")
     folder = archive / gateway / date_part
@@ -64,6 +70,8 @@ def write_archive(archive: Path, gateway: str, minute: str,
     if statuses is None:
         return path  # 不创建
     with open(path, "w", encoding="utf-8") as fh:
-        fh.writelines(LOG_LINE.format(ip=i + 1, mm=time_part[3:],
-                                     ss=f"{i:02d}", status=status) for i, status in enumerate(statuses))
+        fh.writelines(
+            LOG_LINE.format(ip=i + 1, mm=time_part[3:], ss=f"{i:02d}", status=status)
+            for i, status in enumerate(statuses)
+        )
     return path
