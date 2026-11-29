@@ -1,0 +1,22 @@
+services:
+  gateway-monitor:
+    build: .
+    image: gateway-monitor:latest
+    container_name: gateway-monitor
+    ports:
+      - "8000:8000"
+    environment:
+      GATEWAY_DB_PATH: /data/db/gateway.db
+      GATEWAY_ARCHIVE_ROOT: /data/archive
+      GATEWAY_NAMES: gateway-a,gateway-b
+    volumes:
+      # 归档访问日志：宿主机 data/archive -> 容器 /data/archive
+      - ./data/archive:/data/archive:ro
+      # SQLite 数据持久化
+      - ./data/db:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
